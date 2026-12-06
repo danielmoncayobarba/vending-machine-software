@@ -32,13 +32,28 @@ deptrac:
           value: src/Shared/Infrastructure/.*
     - name: Framework
       collectors:
-        - type: classLike
-          value: ^Symfony\\.*
+        - type: bool
+          must:
+            - type: classLike
+              value: ^Symfony\\.*
+          must_not:
+            - type: classLike
+              value: ^Symfony\\Component\\Uid\\.*
         - type: classLike
           value: ^Doctrine\\.*
+    # symfony/uid is a self-contained value library, not framework plumbing.
+    # It is the only external dependency allowed in the domain. By convention
+    # only the Shared kernel's Uuid base class imports it, but Deptrac attributes
+    # a parent's dependencies to its subclasses, so every domain layer whose
+    # identifiers extend Uuid has to allow it as well.
+    - name: Uid
+      collectors:
+        - type: classLike
+          value: ^Symfony\\Component\\Uid\\.*
 
   ruleset:
-    SharedDomain: ~
+    SharedDomain:
+      - Uid
     SharedApplication:
       - SharedDomain
     SharedInfrastructure:
@@ -47,6 +62,7 @@ deptrac:
       - Framework
     VendingDomain:
       - SharedDomain
+      - Uid
     VendingApplication:
       - VendingDomain
       - SharedDomain
