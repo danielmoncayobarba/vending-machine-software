@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
 <!-- https://docs.phpunit.de/en/13.5/configuration.html -->
-<!-- failOnEmptyTestSuite is off so that a suite with no tests yet can still be run on its own. -->
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="tests/bootstrap.php"
@@ -10,7 +9,6 @@
          executionOrder="random"
          beStrictAboutOutputDuringTests="true"
          failOnDeprecation="true"
-         failOnEmptyTestSuite="false"
          failOnNotice="true"
          failOnRisky="true"
          failOnWarning="true"
