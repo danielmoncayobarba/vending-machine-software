@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=../vendor/symfony/dependency-injection/Loader/schema/services.schema.json
+
+parameters:
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    # Every class under src/ is a service candidate, except the kernel and the
+    # domain model (aggregates, value objects, events and exceptions), which are
+    # plain objects created by the code itself, never by the container.
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/Kernel.php'
+            - '../src/**/Domain/{Aggregate,ValueObject,Event,Exception}'

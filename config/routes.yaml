@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=../vendor/symfony/routing/Loader/schema/routing.schema.json
+
+# Routes are declared with the #[Route] attribute on controllers anywhere under src/.
+# Run "bin/console debug:router" to list them.
+
+controllers:
+    resource:
+        path: ../src/
+        namespace: App
+    type: attribute

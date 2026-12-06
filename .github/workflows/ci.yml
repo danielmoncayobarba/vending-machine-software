@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  static-analysis:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Validate composer.json
+        run: composer validate --strict
+
+      - uses: ramsey/composer-install@v4
+
+      - name: Coding standards
+        run: composer cs:check
+
+      - name: PHPStan
+        run: composer phpstan
+
+      - name: Deptrac
+        run: composer deptrac
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl, zip
+          coverage: none
+          tools: composer:v2
+
+      - uses: ramsey/composer-install@v4
+
+      - name: PHPUnit
+        run: composer test
+
+  docker:
+    name: Docker smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same path a reviewer follows. The Makefile builds the image with the
+      # runner's UID/GID so the container can write to the bind-mounted project.
+      - name: Start services
+        run: make up
+
+      - name: Check health endpoint
+        run: curl --fail --silent --show-error http://localhost:8080/health
+
+      - name: Show logs
+        if: failure()
+        run: docker compose logs app
+
+      - name: Stop services
+        if: always()
+        run: docker compose down --volumes --remove-orphans

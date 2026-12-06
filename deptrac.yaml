@@ -1,0 +1,60 @@
+# Architectural boundaries: domain and application code stay framework-agnostic,
+# and the Shared kernel knows nothing about the Vending bounded context.
+deptrac:
+  paths:
+    - ./src
+  cache_file: var/deptrac/.deptrac.cache
+
+  layers:
+    - name: VendingDomain
+      collectors:
+        - type: directory
+          value: src/Vending/Domain/.*
+    - name: VendingApplication
+      collectors:
+        - type: directory
+          value: src/Vending/Application/.*
+    - name: VendingInfrastructure
+      collectors:
+        - type: directory
+          value: src/Vending/Infrastructure/.*
+    - name: SharedDomain
+      collectors:
+        - type: directory
+          value: src/Shared/Domain/.*
+    - name: SharedApplication
+      collectors:
+        - type: directory
+          value: src/Shared/Application/.*
+    - name: SharedInfrastructure
+      collectors:
+        - type: directory
+          value: src/Shared/Infrastructure/.*
+    - name: Framework
+      collectors:
+        - type: classLike
+          value: ^Symfony\\.*
+        - type: classLike
+          value: ^Doctrine\\.*
+
+  ruleset:
+    SharedDomain: ~
+    SharedApplication:
+      - SharedDomain
+    SharedInfrastructure:
+      - SharedDomain
+      - SharedApplication
+      - Framework
+    VendingDomain:
+      - SharedDomain
+    VendingApplication:
+      - VendingDomain
+      - SharedDomain
+      - SharedApplication
+    VendingInfrastructure:
+      - VendingDomain
+      - VendingApplication
+      - SharedDomain
+      - SharedApplication
+      - SharedInfrastructure
+      - Framework

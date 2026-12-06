@@ -1,0 +1,8 @@
+.git/
+.idea/
+.vscode/
+.superpowers/
+var/
+vendor/
+.env.local
+.env.*.local

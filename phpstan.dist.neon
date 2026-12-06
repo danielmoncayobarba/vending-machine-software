@@ -1,0 +1,8 @@
+# The Symfony and PHPUnit extensions are registered by phpstan/extension-installer.
+# No containerXmlPath on purpose: the analysis must not depend on a warmed-up cache.
+parameters:
+    level: max
+    paths:
+        - src
+        - tests
+    tmpDir: var/phpstan

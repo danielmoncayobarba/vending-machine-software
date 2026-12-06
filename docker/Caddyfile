@@ -1,0 +1,12 @@
+{
+	auto_https off
+	skip_install_trust
+
+	frankenphp
+}
+
+:80 {
+	root * /app/public
+	encode zstd br gzip
+	php_server
+}

@@ -1,0 +1,29 @@
+services:
+  app:
+    build:
+      context: .
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+    volumes:
+      - ./:/app
+      # vendor/ and var/ stay on the container's Linux filesystem: installing
+      # and autoloading thousands of small files through a bind mount is slow
+      # on Docker Desktop (Windows and macOS).
+      - vendor:/app/vendor
+      - var:/app/var
+    ports:
+      - "${APP_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      # The first start runs composer install into an empty volume: about 10s
+      # on a fast connection, so 120s leaves ample room for a slow one.
+      start_period: 120s
+      start_interval: 2s
+
+volumes:
+  vendor:
+  var:
