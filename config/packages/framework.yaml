@@ -5,6 +5,21 @@ framework:
     #esi: true
     #fragments: true
 
+    # Client errors are expected outcomes, not server failures: log them as info so that
+    # errors and criticals keep meaning "something is broken". Any other exception, 5xx
+    # included, keeps Symfony's default level.
+    exceptions:
+        App\Shared\Domain\Exception\DomainError:
+            log_level: info
+        Symfony\Component\HttpKernel\Exception\BadRequestHttpException:
+            log_level: info
+        Symfony\Component\HttpKernel\Exception\UnauthorizedHttpException:
+            log_level: info
+        Symfony\Component\HttpKernel\Exception\NotFoundHttpException:
+            log_level: info
+        Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException:
+            log_level: info
+
 when@test:
     framework:
         test: true
