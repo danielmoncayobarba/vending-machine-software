@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace App\Tests\Unit\Vending\Infrastructure\Persistence\InMemory;
 
-use App\Tests\Support\Vending\Domain\Repository\VendingMachineRepositoryContractTestCase;
+use App\Tests\Support\Vending\Domain\Repository\VendingMachineRepositoryContract;
 use App\Tests\Support\Vending\Domain\VendingMachineMother;
 use App\Vending\Domain\Repository\VendingMachineRepository;
 use App\Vending\Domain\Service\BacktrackingChangeCalculator;
 use App\Vending\Domain\ValueObject\Coin;
 use App\Vending\Domain\ValueObject\MachineId;
 use App\Vending\Infrastructure\Persistence\InMemory\InMemoryVendingMachineRepository;
+use PHPUnit\Framework\TestCase;
 
-final class InMemoryVendingMachineRepositoryTest extends VendingMachineRepositoryContractTestCase
+final class InMemoryVendingMachineRepositoryTest extends TestCase
 {
+    use VendingMachineRepositoryContract;
+
     private InMemoryVendingMachineRepository $repository;
 
     protected function setUp(): void

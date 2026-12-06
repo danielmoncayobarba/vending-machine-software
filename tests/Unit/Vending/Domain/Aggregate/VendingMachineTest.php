@@ -101,6 +101,42 @@ final class VendingMachineTest extends TestCase
         self::assertSame($this->now, $event->occurredOn);
     }
 
+    // --- restore ------------------------------------------------------------------------------
+
+    public function testARestoredMachineHasTheGivenStateAndRecordsNoEvent(): void
+    {
+        $id = MachineId::fromString(VendingMachineMother::ID);
+        $water = Item::create(Selector::fromString('WATER'), ItemName::fromString('Water'), Money::fromCents(65), Quantity::fromInt(2));
+        $soda = Item::create(Selector::fromString('SODA'), ItemName::fromString('Soda'), Money::fromCents(150), Quantity::fromInt(1));
+        $change = CoinStock::fromCounts([25 => 4]);
+        $inserted = CoinStock::fromCoins(Coin::One);
+
+        $machine = VendingMachine::restore($id, [$water, $soda], $change, $inserted);
+
+        self::assertTrue($machine->id()->equals($id));
+        self::assertSame([$water, $soda], $machine->items());
+        self::assertTrue($machine->availableChange()->equals($change));
+        self::assertTrue($machine->insertedCoins()->equals($inserted));
+        self::assertSame([], $machine->pullDomainEvents());
+    }
+
+    public function testARestoredMachineKeepsWorking(): void
+    {
+        $water = Item::create(Selector::fromString('WATER'), ItemName::fromString('Water'), Money::fromCents(65), Quantity::fromInt(1));
+        $machine = VendingMachine::restore(
+            MachineId::fromString(VendingMachineMother::ID),
+            [$water],
+            CoinStock::fromCoins(Coin::TwentyFiveCents, Coin::TenCents),
+            CoinStock::fromCoins(Coin::One),
+        );
+
+        $change = $this->buy($machine, 'WATER');
+
+        self::assertSame([Coin::TwentyFiveCents, Coin::TenCents], $change->coins());
+        self::assertTrue($water->isSoldOut());
+        self::assertCount(1, $machine->pullDomainEvents());
+    }
+
     // --- addItem ------------------------------------------------------------------------------
 
     public function testAnAddedItemCanBeLookedUpBySelector(): void

@@ -6,6 +6,7 @@ namespace App\Tests\Unit\Vending\Domain\Exception;
 
 use App\Shared\Domain\Exception\DomainError;
 use App\Tests\Support\Vending\Domain\VendingMachineMother;
+use App\Vending\Domain\Exception\ConcurrentMachineModification;
 use App\Vending\Domain\Exception\MachineAlreadyExists;
 use App\Vending\Domain\Exception\MachineNotFound;
 use App\Vending\Domain\ValueObject\MachineId;
@@ -28,5 +29,6 @@ final class MachineExceptionsTest extends TestCase
 
         yield 'machine not found' => [MachineNotFound::withId($id), 'machine_not_found'];
         yield 'machine already exists' => [MachineAlreadyExists::withId($id), 'machine_already_exists'];
+        yield 'concurrent machine modification' => [ConcurrentMachineModification::withId($id), 'concurrent_modification'];
     }
 }

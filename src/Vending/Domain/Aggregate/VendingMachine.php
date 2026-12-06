@@ -51,6 +51,17 @@ final class VendingMachine extends AggregateRoot
         return $machine;
     }
 
+    /**
+     * Rebuilds a machine from its stored state, for repositories. Nothing happens to it, so
+     * no event is recorded.
+     *
+     * @param list<Item> $items in the order they were added
+     */
+    public static function restore(MachineId $id, array $items, CoinStock $availableChange, CoinStock $insertedCoins): self
+    {
+        return new self($id, $items, $availableChange, $insertedCoins);
+    }
+
     public function addItem(Selector $selector, ItemName $name, Money $price, Quantity $quantity, \DateTimeImmutable $occurredOn): void
     {
         if (null !== $this->findItem($selector)) {

@@ -26,6 +26,10 @@ services:
             - '../src/Kernel.php'
             - '../src/**/Domain/{Aggregate,ValueObject,Event,Exception}'
 
+    # The in-memory adapters also implement these ports (for unit tests), so pick the real ones.
+    App\Vending\Domain\Repository\VendingMachineRepository: '@App\Vending\Infrastructure\Persistence\Dbal\DbalVendingMachineRepository'
+    App\Vending\Application\ReadModel\VendingMachineReadModel: '@App\Vending\Infrastructure\Persistence\Dbal\DbalVendingMachineReadModel'
+
 # No production service uses the buses yet, so tests reach them through these aliases.
 when@test:
     services:

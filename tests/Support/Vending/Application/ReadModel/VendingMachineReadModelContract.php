@@ -17,13 +17,15 @@ use App\Vending\Domain\ValueObject\ItemName;
 use App\Vending\Domain\ValueObject\MachineId;
 use App\Vending\Domain\ValueObject\Quantity;
 use App\Vending\Domain\ValueObject\Selector;
-use PHPUnit\Framework\TestCase;
 
 /**
- * What every VendingMachineReadModel must answer, whatever its storage. Each implementation
- * gets these tests by extending this class.
+ * What every VendingMachineReadModel must answer, whatever its storage. A trait rather than a
+ * base class so each implementation's test keeps its own parent: a plain TestCase for the
+ * in-memory one, the database test case for the DBAL one.
+ *
+ * @phpstan-require-extends \PHPUnit\Framework\TestCase
  */
-abstract class VendingMachineReadModelContractTestCase extends TestCase
+trait VendingMachineReadModelContract
 {
     abstract protected function readModel(): VendingMachineReadModel;
 
@@ -82,6 +84,24 @@ abstract class VendingMachineReadModelContractTestCase extends TestCase
         self::assertSame([10, 9, 10], $quantities);
     }
 
+    public function testTheItemsReflectTheLastSave(): void
+    {
+        $machine = VendingMachineMother::stocked();
+        $this->persist($machine);
+        $machine->insertCoin(Coin::One, VendingMachineMother::occurredOn());
+        $machine->purchase(Selector::fromString('JUICE'), new BacktrackingChangeCalculator(), VendingMachineMother::occurredOn());
+        $this->persist($machine);
+
+        self::assertEquals(
+            [
+                new ItemResponse('WATER', 'Water', '0.65', 10),
+                new ItemResponse('JUICE', 'Juice', '1.00', 9),
+                new ItemResponse('SODA', 'Soda', '1.50', 10),
+            ],
+            $this->readModel()->items(self::machineId())->items,
+        );
+    }
+
     public function testAMachineWithoutInsertedCoinsHasAZeroBalance(): void
     {
         $this->persist(VendingMachineMother::stocked());
@@ -99,6 +119,20 @@ abstract class VendingMachineReadModelContractTestCase extends TestCase
 
         self::assertEquals(
             new InsertedCoinsResponse('1.50', ['1.00', '0.25', '0.10', '0.10', '0.05']),
+            $this->readModel()->insertedCoins(self::machineId()),
+        );
+    }
+
+    public function testTheInsertedCoinsReflectTheLastSave(): void
+    {
+        $machine = VendingMachineMother::stocked();
+        $machine->insertCoin(Coin::TenCents, VendingMachineMother::occurredOn());
+        $this->persist($machine);
+        $machine->insertCoin(Coin::TwentyFiveCents, VendingMachineMother::occurredOn());
+        $this->persist($machine);
+
+        self::assertEquals(
+            new InsertedCoinsResponse('0.35', ['0.25', '0.10']),
             $this->readModel()->insertedCoins(self::machineId()),
         );
     }
@@ -149,7 +183,7 @@ abstract class VendingMachineReadModelContractTestCase extends TestCase
         self::assertEquals(new InsertedCoinsResponse('0.05', ['0.05']), $readModel->insertedCoins($other->id()));
     }
 
-    private static function machineId(): MachineId
+    protected static function machineId(): MachineId
     {
         return MachineId::fromString(VendingMachineMother::ID);
     }

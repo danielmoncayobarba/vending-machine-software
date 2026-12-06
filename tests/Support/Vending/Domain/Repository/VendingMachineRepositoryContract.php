@@ -8,6 +8,7 @@ use App\Shared\Domain\ValueObject\Money;
 use App\Tests\Support\Vending\Domain\VendingMachineMother;
 use App\Vending\Domain\Aggregate\Item;
 use App\Vending\Domain\Aggregate\VendingMachine;
+use App\Vending\Domain\Exception\ConcurrentMachineModification;
 use App\Vending\Domain\Repository\VendingMachineRepository;
 use App\Vending\Domain\Service\BacktrackingChangeCalculator;
 use App\Vending\Domain\ValueObject\Coin;
@@ -15,23 +16,17 @@ use App\Vending\Domain\ValueObject\ItemName;
 use App\Vending\Domain\ValueObject\MachineId;
 use App\Vending\Domain\ValueObject\Quantity;
 use App\Vending\Domain\ValueObject\Selector;
-use PHPUnit\Framework\TestCase;
 
 /**
- * What every VendingMachineRepository must do, whatever its storage. Each implementation
- * gets these tests by extending this class.
+ * What every VendingMachineRepository must do, whatever its storage. A trait rather than a
+ * base class so each implementation's test keeps its own parent: a plain TestCase for the
+ * in-memory one, the database test case for the DBAL one.
+ *
+ * @phpstan-require-extends \PHPUnit\Framework\TestCase
  */
-abstract class VendingMachineRepositoryContractTestCase extends TestCase
+trait VendingMachineRepositoryContract
 {
     abstract protected function repository(): VendingMachineRepository;
-
-    /**
-     * Called before reading back what was saved. Implementations that cache loaded objects
-     * (such as an ORM identity map) must drop them here so the next find reads from storage.
-     */
-    protected function forgetLoadedMachines(): void
-    {
-    }
 
     public function testItFindsNothingForAnUnknownId(): void
     {
@@ -129,13 +124,96 @@ abstract class VendingMachineRepositoryContractTestCase extends TestCase
         self::assertSame(self::stateOf($machine), self::stateOf($this->findSaved($machine->id())));
     }
 
+    public function testEveryFindGivesANewInstance(): void
+    {
+        $this->repository()->save(VendingMachineMother::stocked());
+        $id = MachineId::fromString(VendingMachineMother::ID);
+
+        self::assertNotSame($this->findSaved($id), $this->findSaved($id));
+    }
+
+    public function testAFoundMachineCanBeSavedManyTimes(): void
+    {
+        $repository = $this->repository();
+        $repository->save(VendingMachineMother::stocked());
+        $machine = $this->findSaved(MachineId::fromString(VendingMachineMother::ID));
+
+        $machine->insertCoin(Coin::One, VendingMachineMother::occurredOn());
+        $repository->save($machine);
+        $repository->save($machine);
+        $machine->purchase(self::water(), new BacktrackingChangeCalculator(), VendingMachineMother::occurredOn());
+        $repository->save($machine);
+
+        self::assertSame(self::stateOf($machine), self::stateOf($this->findSaved($machine->id())));
+    }
+
+    public function testSavingAMachineChangedSinceItWasLoadedFailsAndKeepsTheFirstSave(): void
+    {
+        $repository = $this->repository();
+        $repository->save(VendingMachineMother::stocked());
+        $id = MachineId::fromString(VendingMachineMother::ID);
+        $first = $this->findSaved($id);
+        $second = $this->findSaved($id);
+
+        $first->insertCoin(Coin::One, VendingMachineMother::occurredOn());
+        $first->purchase(self::water(), new BacktrackingChangeCalculator(), VendingMachineMother::occurredOn());
+        $repository->save($first);
+
+        $second->insertCoin(Coin::One, VendingMachineMother::occurredOn());
+        $second->purchase(Selector::fromString('JUICE'), new BacktrackingChangeCalculator(), VendingMachineMother::occurredOn());
+        $this->assertSavingConflicts($second);
+
+        self::assertSame(self::stateOf($first), self::stateOf($this->findSaved($id)));
+    }
+
+    public function testSavingANewMachineWithATakenIdFailsAndKeepsTheStoredOne(): void
+    {
+        $stored = VendingMachineMother::stocked();
+        $this->repository()->save($stored);
+
+        $this->assertSavingConflicts(VendingMachineMother::empty());
+
+        self::assertSame(self::stateOf($stored), self::stateOf($this->findSaved($stored->id())));
+    }
+
+    public function testAfterAConflictReloadingAndRetryingWorks(): void
+    {
+        $repository = $this->repository();
+        $repository->save(VendingMachineMother::stocked());
+        $id = MachineId::fromString(VendingMachineMother::ID);
+        $first = $this->findSaved($id);
+        $stale = $this->findSaved($id);
+        $first->insertCoin(Coin::One, VendingMachineMother::occurredOn());
+        $repository->save($first);
+        $stale->insertCoin(Coin::TwentyFiveCents, VendingMachineMother::occurredOn());
+        $this->assertSavingConflicts($stale);
+
+        $retry = $this->findSaved($id);
+        $retry->insertCoin(Coin::TwentyFiveCents, VendingMachineMother::occurredOn());
+        $repository->save($retry);
+
+        self::assertSame(125, $this->findSaved($id)->insertedAmount()->cents());
+    }
+
     protected function findSaved(MachineId $id): VendingMachine
     {
-        $this->forgetLoadedMachines();
         $machine = $this->repository()->find($id);
         self::assertNotNull($machine, \sprintf('Machine "%s" should have been stored.', $id->value()));
 
         return $machine;
+    }
+
+    protected function assertSavingConflicts(VendingMachine $machine): void
+    {
+        try {
+            $this->repository()->save($machine);
+        } catch (ConcurrentMachineModification $conflict) {
+            self::assertStringContainsString($machine->id()->value(), $conflict->getMessage());
+
+            return;
+        }
+
+        self::fail('Saving should have failed with a concurrent modification.');
     }
 
     /**
