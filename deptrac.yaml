@@ -50,16 +50,23 @@ deptrac:
       collectors:
         - type: classLike
           value: ^Symfony\\Component\\Uid\\.*
+    # PSR-20 (ClockInterface) is a standard interface, not framework code.
+    - name: Psr
+      collectors:
+        - type: classLike
+          value: ^Psr\\Clock\\.*
 
   ruleset:
     SharedDomain:
       - Uid
     SharedApplication:
       - SharedDomain
+      - Psr
     SharedInfrastructure:
       - SharedDomain
       - SharedApplication
       - Framework
+      - Psr
     VendingDomain:
       - SharedDomain
       - Uid
@@ -67,6 +74,7 @@ deptrac:
       - VendingDomain
       - SharedDomain
       - SharedApplication
+      - Psr
     VendingInfrastructure:
       - VendingDomain
       - VendingApplication
@@ -74,3 +82,4 @@ deptrac:
       - SharedApplication
       - SharedInfrastructure
       - Framework
+      - Psr

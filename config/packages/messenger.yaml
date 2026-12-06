@@ -1,0 +1,13 @@
+framework:
+    messenger:
+        # Commands and queries are handled synchronously and may return a result.
+        # Domain events go through their own bus, which will later be routed to an
+        # asynchronous transport; until then nobody listens to them.
+        default_bus: command.bus
+        buses:
+            command.bus: ~
+            query.bus: ~
+            event.bus:
+                default_middleware:
+                    enabled: true
+                    allow_no_handlers: true
