@@ -95,6 +95,13 @@ jobs:
       - name: Check health endpoint
         run: curl --fail --silent --show-error http://localhost:8080/health
 
+      # The entrypoint seeds a machine with a fixed id (SeedMachineCommand::DEFAULT_MACHINE_ID).
+      - name: Check the seeded machine
+        run: |
+          curl --fail --silent --show-error \
+            http://localhost:8080/v1/machines/00000000-0000-7000-8000-000000000001/items \
+            | grep --quiet '"selector":"WATER"'
+
       - name: Show logs
         if: failure()
         run: docker compose logs app db

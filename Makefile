@@ -8,7 +8,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help up down build logs sh composer db-migrate db-shell test test-unit test-integration test-functional lint cs-fix
+.PHONY: help up down build logs sh composer db-migrate seed db-shell test test-unit test-integration test-functional lint cs-fix
 
 help: ## List the available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -33,6 +33,9 @@ composer: ## Run Composer in the container, e.g. make composer c="require vendor
 
 db-migrate: ## Apply pending database migrations
 	$(EXEC) bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
+
+seed: ## Create the demo vending machine if it does not exist yet
+	$(EXEC) bin/console vending:seed
 
 db-shell: ## Open a MySQL shell on the development database as the application user
 	$(COMPOSE) exec db sh -c 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --user="$$MYSQL_USER" "$$MYSQL_DATABASE"'

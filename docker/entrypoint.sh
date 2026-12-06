@@ -23,4 +23,8 @@ done
 # nothing when the database is already up to date.
 bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
 
+# Create the demo machine so the API is usable right away; a machine that
+# already exists is left as it is.
+bin/console vending:seed
+
 exec "$@"
