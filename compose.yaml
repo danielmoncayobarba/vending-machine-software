@@ -5,6 +5,10 @@ services:
       args:
         UID: ${UID:-1000}
         GID: ${GID:-1000}
+    environment:
+      # Built from the same variables as the db service, so overriding the
+      # credentials in the shell keeps both sides in sync.
+      DATABASE_URL: "mysql://${DB_USER:-vending}:${DB_PASSWORD:-vending}@db:3306/${DB_NAME:-vending}?serverVersion=8.4.0&charset=utf8mb4"
     volumes:
       - ./:/app
       # vendor/ and var/ stay on the container's Linux filesystem: installing
@@ -14,6 +18,9 @@ services:
       - var:/app/var
     ports:
       - "${APP_PORT:-8080}:80"
+    depends_on:
+      db:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost/health"]
       interval: 5s
@@ -24,6 +31,35 @@ services:
       start_period: 120s
       start_interval: 2s
 
+  db:
+    image: mysql:8.4
+    # Local development credentials only, in the clear on purpose; override them
+    # through the environment (DB_USER, DB_PASSWORD, DB_ROOT_PASSWORD).
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-vending}
+      MYSQL_USER: ${DB_USER:-vending}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-vending}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root}
+    volumes:
+      - db:/var/lib/mysql
+      # Runs only when the data volume is empty: creates the test database.
+      - ./docker/mysql:/docker-entrypoint-initdb.d:ro
+    ports:
+      # Bound to loopback on a random host port so it never clashes with a local
+      # MySQL; set DB_PORT to pin it (see "docker compose port db 3306").
+      - "127.0.0.1:${DB_PORT:-}:3306"
+    healthcheck:
+      # A real query with the application user over TCP: the temporary server
+      # that runs the init scripts listens on no port, so this only passes once
+      # MySQL is fully initialised.
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --host=127.0.0.1 --user=\"$$MYSQL_USER\" --execute='SELECT 1' \"$$MYSQL_DATABASE\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+      start_interval: 2s
+
 volumes:
   vendor:
   var:
+  db:

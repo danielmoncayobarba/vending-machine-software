@@ -42,13 +42,36 @@ jobs:
   tests:
     name: Tests
     runs-on: ubuntu-latest
+    services:
+      # Same server, user and test database the Docker stack provides (compose.yaml).
+      # MYSQL_DATABASE is the test database directly, so the user owns it and
+      # "composer test:db" finds it already created.
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: vending_test
+          MYSQL_USER: vending
+          MYSQL_PASSWORD: vending
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        # Over TCP: the temporary server that initialises the data directory
+        # listens on no port, so this only passes once MySQL is ready.
+        options: >-
+          --health-cmd="mysqladmin ping --host=127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      # The test environment appends "_test" to the database name.
+      DATABASE_URL: mysql://vending:vending@127.0.0.1:3306/vending?serverVersion=8.4.0&charset=utf8mb4
     steps:
       - uses: actions/checkout@v7
 
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: intl, zip
+          extensions: intl, zip, pdo_mysql
           coverage: none
           tools: composer:v2
 
@@ -74,7 +97,7 @@ jobs:
 
       - name: Show logs
         if: failure()
-        run: docker compose logs app
+        run: docker compose logs app db
 
       - name: Stop services
         if: always()

@@ -1,0 +1,5 @@
+doctrine_migrations:
+    migrations_paths:
+        # Migrations are loaded by the bundle, not by Composer: keep them out of App\.
+        'DoctrineMigrations': '%kernel.project_dir%/migrations'
+    enable_profiler: false

@@ -10,6 +10,7 @@ $finder = (new Finder())
     ->in([
         __DIR__.'/src',
         __DIR__.'/tests',
+        __DIR__.'/migrations',
     ])
 ;
 

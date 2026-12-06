@@ -9,6 +9,8 @@
         "php": ">=8.4",
         "ext-ctype": "*",
         "ext-iconv": "*",
+        "doctrine/doctrine-bundle": "^3.4",
+        "doctrine/doctrine-migrations-bundle": "^4.0",
         "symfony/clock": "7.4.*",
         "symfony/console": "7.4.*",
         "symfony/dotenv": "7.4.*",
@@ -80,8 +82,13 @@
             "@phpstan",
             "@deptrac"
         ],
+        "test:db": [
+            "@php bin/console doctrine:database:create --env=test --if-not-exists --no-interaction",
+            "@php bin/console doctrine:migrations:migrate --env=test --no-interaction --allow-no-migration"
+        ],
         "test": [
             "Composer\\Config::disableProcessTimeout",
+            "@test:db",
             "phpunit"
         ],
         "test:unit": [
@@ -90,10 +97,12 @@
         ],
         "test:integration": [
             "Composer\\Config::disableProcessTimeout",
+            "@test:db",
             "phpunit --testsuite=Integration"
         ],
         "test:functional": [
             "Composer\\Config::disableProcessTimeout",
+            "@test:db",
             "phpunit --testsuite=Functional"
         ]
     },
@@ -103,6 +112,7 @@
         "phpstan": "Run the static analysis (PHPStan, level max)",
         "deptrac": "Check the architectural layer dependencies (Deptrac)",
         "lint": "Run every static check: coding standard, PHPStan and Deptrac",
+        "test:db": "Create the test database if missing and apply pending migrations to it",
         "test": "Run every test suite",
         "test:unit": "Run the unit test suite",
         "test:integration": "Run the integration test suite",

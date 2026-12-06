@@ -8,7 +8,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help up down build logs sh composer test test-unit test-integration test-functional lint cs-fix
+.PHONY: help up down build logs sh composer db-migrate db-shell test test-unit test-integration test-functional lint cs-fix
 
 help: ## List the available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -22,14 +22,20 @@ down: ## Stop and remove the stack
 build: ## Build the application image
 	$(COMPOSE) build
 
-logs: ## Follow the application logs
-	$(COMPOSE) logs --follow app
+logs: ## Follow the logs of every service
+	$(COMPOSE) logs --follow
 
 sh: ## Open a shell in the application container
 	$(EXEC) sh
 
 composer: ## Run Composer in the container, e.g. make composer c="require vendor/package"
 	$(EXEC) composer $(c)
+
+db-migrate: ## Apply pending database migrations
+	$(EXEC) bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration
+
+db-shell: ## Open a MySQL shell on the development database as the application user
+	$(COMPOSE) exec db sh -c 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --user="$$MYSQL_USER" "$$MYSQL_DATABASE"'
 
 test: ## Run every test suite
 	$(EXEC) composer test

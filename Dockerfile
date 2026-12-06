@@ -8,7 +8,7 @@ ARG GID=1000
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends unzip \
     && rm -rf /var/lib/apt/lists/* \
-    && install-php-extensions intl zip opcache pcov \
+    && install-php-extensions intl zip opcache pcov pdo_mysql \
     && cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer

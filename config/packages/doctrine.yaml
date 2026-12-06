@@ -1,0 +1,11 @@
+# DBAL only: persistence adapters write their own SQL, so there is no ORM.
+doctrine:
+    dbal:
+        url: '%env(resolve:DATABASE_URL)%'
+        profiling_collect_backtrace: '%kernel.debug%'
+
+when@test:
+    doctrine:
+        dbal:
+            # Same server and credentials, separate database: "vending" becomes "vending_test".
+            dbname_suffix: '_test'
