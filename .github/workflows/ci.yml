@@ -102,9 +102,30 @@ jobs:
             http://localhost:8080/v1/machines/00000000-0000-7000-8000-000000000001/items \
             | grep --quiet '"selector":"WATER"'
 
+      # The purchase history is written by the worker from the queued events,
+      # so it shows up shortly after the purchase, not in the same request.
+      - name: Check a purchase reaches the history through the worker
+        shell: bash
+        run: |
+          machine=http://localhost:8080/v1/machines/00000000-0000-7000-8000-000000000001
+          curl --fail --silent --show-error -H 'Content-Type: application/json' \
+            -d '{"coin":"1"}' "$machine/coins"
+          curl --fail --silent --show-error -H 'Content-Type: application/json' \
+            -d '{"selector":"WATER"}' "$machine/purchases"
+          for attempt in $(seq 30); do
+            if curl --fail --silent --max-time 5 -H 'X-API-Key: dev-maintenance-key' "$machine/purchases" \
+              | grep --quiet '"status":"COMPLETED"'; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "The purchase did not reach the history within 30 seconds." >&2
+          curl --silent --show-error --max-time 5 -H 'X-API-Key: dev-maintenance-key' "$machine/purchases" >&2
+          exit 1
+
       - name: Show logs
         if: failure()
-        run: docker compose logs app db
+        run: docker compose logs app worker db
 
       - name: Stop services
         if: always()

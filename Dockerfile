@@ -5,10 +5,12 @@ ARG UID=1000
 ARG GID=1000
 
 # unzip lets Composer extract packages natively instead of through ext-zip.
+# pcntl lets the Messenger worker catch SIGTERM and finish the message in hand
+# before stopping, instead of being killed halfway.
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends unzip \
     && rm -rf /var/lib/apt/lists/* \
-    && install-php-extensions intl zip opcache pcov pdo_mysql \
+    && install-php-extensions intl zip opcache pcov pdo_mysql pcntl \
     && cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer

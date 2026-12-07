@@ -8,7 +8,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help up down build logs sh composer db-migrate seed db-shell test test-unit test-integration test-functional lint cs-fix
+.PHONY: help up down build logs worker-logs worker-restart queue-stats queue-failed sh composer db-migrate seed db-shell test test-unit test-integration test-functional lint cs-fix
 
 help: ## List the available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -24,6 +24,18 @@ build: ## Build the application image
 
 logs: ## Follow the logs of every service
 	$(COMPOSE) logs --follow
+
+worker-logs: ## Follow the logs of the event worker
+	$(COMPOSE) logs --follow worker
+
+worker-restart: ## Restart the event worker: it keeps running the old code until then
+	$(COMPOSE) restart worker
+
+queue-stats: ## Show how many messages are waiting in each queue
+	$(EXEC) bin/console messenger:stats
+
+queue-failed: ## List the messages that failed after every retry
+	$(EXEC) bin/console messenger:failed:show
 
 sh: ## Open a shell in the application container
 	$(EXEC) sh

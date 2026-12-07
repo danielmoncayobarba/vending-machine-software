@@ -1,21 +1,26 @@
+# Image, code and database shared by the web server (app) and the queue
+# consumer (worker), so both always run the same build of the application.
+x-app-base: &app-base
+  build:
+    context: .
+    args:
+      UID: ${UID:-1000}
+      GID: ${GID:-1000}
+  environment:
+    # Built from the same variables as the db service, so overriding the
+    # credentials in the shell keeps both sides in sync.
+    DATABASE_URL: "mysql://${DB_USER:-vending}:${DB_PASSWORD:-vending}@db:3306/${DB_NAME:-vending}?serverVersion=8.4.0&charset=utf8mb4"
+  volumes:
+    - ./:/app
+    # vendor/ and var/ stay on the container's Linux filesystem: installing
+    # and autoloading thousands of small files through a bind mount is slow
+    # on Docker Desktop (Windows and macOS).
+    - vendor:/app/vendor
+    - var:/app/var
+
 services:
   app:
-    build:
-      context: .
-      args:
-        UID: ${UID:-1000}
-        GID: ${GID:-1000}
-    environment:
-      # Built from the same variables as the db service, so overriding the
-      # credentials in the shell keeps both sides in sync.
-      DATABASE_URL: "mysql://${DB_USER:-vending}:${DB_PASSWORD:-vending}@db:3306/${DB_NAME:-vending}?serverVersion=8.4.0&charset=utf8mb4"
-    volumes:
-      - ./:/app
-      # vendor/ and var/ stay on the container's Linux filesystem: installing
-      # and autoloading thousands of small files through a bind mount is slow
-      # on Docker Desktop (Windows and macOS).
-      - vendor:/app/vendor
-      - var:/app/var
+    <<: *app-base
     ports:
       - "${APP_PORT:-8080}:80"
     depends_on:
@@ -30,6 +35,31 @@ services:
       # on a fast connection, so 120s leaves ample room for a slow one.
       start_period: 120s
       start_interval: 2s
+
+  # Consumes the domain events that commands queue in the database
+  # (messenger_messages table, "events" queue). It loads the code once at start:
+  # restart it after changing PHP code or configuration (make worker-restart).
+  worker:
+    <<: *app-base
+    # Skips the app entrypoint (composer install, migrations, seed): two
+    # containers installing into the same vendor volume at once would clash.
+    # Waiting for app to be healthy guarantees all of that has already run.
+    entrypoint: ["bin/console"]
+    # -vv logs every message received and handled. A long-lived PHP process
+    # slowly accumulates memory, so it exits cleanly after an hour or 128 MB and
+    # the restart policy starts a fresh one; "unless-stopped" (unlike
+    # "on-failure") also restarts it after that exit with status 0.
+    command: ["messenger:consume", "events", "--time-limit=3600", "--memory-limit=128M", "-vv"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    # The image inherits the FrankenPHP healthcheck (an HTTP probe), which
+    # would mark the worker unhealthy and make "up --wait" fail. None replaces
+    # it: the consumer is the container's main process, so a running container
+    # is a running consumer, and if it dies the restart policy brings it back.
+    healthcheck:
+      disable: true
 
   db:
     image: mysql:8.4
