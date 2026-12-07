@@ -123,6 +123,22 @@ jobs:
           curl --silent --show-error --max-time 5 -H 'X-API-Key: dev-maintenance-key' "$machine/purchases" >&2
           exit 1
 
+      # The console adapter runs the same use cases; each example gets a new machine
+      # so the previous steps cannot change its result.
+      - name: Check the statement examples through the console
+        shell: bash
+        run: |
+          check() {
+            if ! actual=$(docker compose exec -T app bin/console vending:run --new-machine "$1") \
+              || [ "$actual" != "$2" ]; then
+              echo "vending:run \"$1\" printed \"$actual\", expected \"$2\"." >&2
+              return 1
+            fi
+          }
+          check '1, 0.25, 0.25, GET-SODA' 'SODA'
+          check '0.10, 0.10, RETURN-COIN' '0.10, 0.10'
+          check '1, GET-WATER' 'WATER, 0.25, 0.10'
+
       - name: Show logs
         if: failure()
         run: docker compose logs app worker db

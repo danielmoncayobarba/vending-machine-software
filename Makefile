@@ -8,7 +8,7 @@ COMPOSE := docker compose
 EXEC    := $(COMPOSE) exec app
 
 .DEFAULT_GOAL := help
-.PHONY: help up down build logs worker-logs worker-restart queue-stats queue-failed sh composer db-migrate seed db-shell test test-unit test-integration test-functional lint cs-fix
+.PHONY: help up down build logs worker-logs worker-restart queue-stats queue-failed sh composer db-migrate seed demo db-shell test test-unit test-integration test-functional lint cs-fix
 
 help: ## List the available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -48,6 +48,12 @@ db-migrate: ## Apply pending database migrations
 
 seed: ## Create the demo vending machine if it does not exist yet
 	$(EXEC) bin/console vending:seed
+
+demo: ## Run the three examples of the statement through the console, each on a new machine
+	@for sequence in '1, 0.25, 0.25, GET-SODA' '0.10, 0.10, RETURN-COIN' '1, GET-WATER'; do \
+		result=$$($(COMPOSE) exec -T app bin/console vending:run --new-machine "$$sequence") || exit 1; \
+		echo "$$sequence -> $$result"; \
+	done
 
 db-shell: ## Open a MySQL shell on the development database as the application user
 	$(COMPOSE) exec db sh -c 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --user="$$MYSQL_USER" "$$MYSQL_DATABASE"'
