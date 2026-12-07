@@ -1,13 +1,43 @@
 framework:
     messenger:
         # Commands and queries are handled synchronously and may return a result.
-        # Domain events go through their own bus, which will later be routed to an
-        # asynchronous transport; until then nobody listens to them.
+        # Domain events are queued and handled later by a worker (messenger:consume events).
         default_bus: command.bus
         buses:
-            command.bus: ~
+            command.bus:
+                middleware:
+                    # Placed right before the handler, so the events it publishes join its transaction.
+                    - App\Shared\Infrastructure\Bus\Command\DbalTransactionMiddleware
             query.bus: ~
             event.bus:
                 default_middleware:
                     enabled: true
                     allow_no_handlers: true
+
+        # Messages are serialized with PHP's native serializer (the default): the only consumer
+        # is this same application. Consumers in other languages would need a neutral format.
+        transports:
+            # A table of the application database, written through the same connection, so an
+            # event is stored in the transaction of the command that raised it (doctrine://
+            # in .env; sync:// in .env.test, so tests see the effect of events without a worker).
+            events:
+                dsn: '%env(MESSENGER_TRANSPORT_DSN)%'
+                options:
+                    queue_name: events
+                # A subscriber that fails is retried 3 times, after 1, 2 and 4 seconds;
+                # then the message moves to the failed transport.
+                retry_strategy:
+                    max_retries: 3
+                    delay: 1000
+                    multiplier: 2
+                    max_delay: 0
+            # Same table, own queue, in every environment: failed messages wait there to be
+            # inspected and retried by hand (messenger:failed:show / messenger:failed:retry).
+            failed:
+                dsn: 'doctrine://default?auto_setup=0'
+                options:
+                    queue_name: failed
+        failure_transport: failed
+
+        routing:
+            App\Shared\Domain\Event\DomainEvent: events

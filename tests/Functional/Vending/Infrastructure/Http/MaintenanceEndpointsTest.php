@@ -156,6 +156,7 @@ final class MaintenanceEndpointsTest extends ApiTestCase
             'create machine' => ['POST', '/v1/machines', ['id' => self::MACHINE_ID]],
             'add item' => ['POST', '/v1/machines/'.self::MACHINE_ID.'/items', ['selector' => 'WATER', 'name' => 'Water', 'price' => '0.65', 'quantity' => 1]],
             'service' => ['PUT', '/v1/machines/'.self::MACHINE_ID.'/stock', ['change' => [], 'items' => []]],
+            'purchase history' => ['GET', '/v1/machines/'.self::MACHINE_ID.'/purchases', null],
         ];
 
         foreach ($endpoints as $name => [$method, $uri, $body]) {

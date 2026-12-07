@@ -14,6 +14,8 @@ services:
             tags: [{ name: messenger.message_handler, bus: command.bus }]
         App\Shared\Application\Bus\Query\QueryHandler:
             tags: [{ name: messenger.message_handler, bus: query.bus }]
+        App\Shared\Application\Event\EventSubscriber:
+            tags: [{ name: messenger.message_handler, bus: event.bus }]
 
     # Every class under src/ is a service candidate, except the kernel and the
     # domain model (aggregates, value objects, events and exceptions), which are
@@ -26,6 +28,13 @@ services:
             - '../src/Kernel.php'
             - '../src/**/Domain/{Aggregate,ValueObject,Event,Exception}'
 
+    # Whoever asks for the command bus gets the retrying decorator, which wraps the Messenger adapter.
+    App\Shared\Application\Bus\Command\CommandBus: '@App\Shared\Infrastructure\Bus\Command\RetryOnConflictCommandBus'
+    App\Shared\Infrastructure\Bus\Command\RetryOnConflictCommandBus:
+        arguments:
+            $decorated: '@App\Shared\Infrastructure\Bus\Command\MessengerCommandBus'
+
     # The in-memory adapters also implement these ports (for unit tests), so pick the real ones.
     App\Vending\Domain\Repository\VendingMachineRepository: '@App\Vending\Infrastructure\Persistence\Dbal\DbalVendingMachineRepository'
     App\Vending\Application\ReadModel\VendingMachineReadModel: '@App\Vending\Infrastructure\Persistence\Dbal\DbalVendingMachineReadModel'
+    App\Vending\Application\ReadModel\PurchaseHistory: '@App\Vending\Infrastructure\Persistence\Dbal\DbalPurchaseHistory'

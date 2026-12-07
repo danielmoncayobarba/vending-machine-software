@@ -17,6 +17,8 @@ trait EmptiesDatabase
      * @var list<string>
      */
     private const array TABLES = [
+        'messenger_messages',
+        'purchases',
         'machine_items',
         'machines',
     ];
