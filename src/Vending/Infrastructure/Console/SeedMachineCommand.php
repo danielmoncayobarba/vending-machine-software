@@ -4,11 +4,7 @@ declare(strict_types=1);
 
 namespace App\Vending\Infrastructure\Console;
 
-use App\Shared\Application\Bus\Command\CommandBus;
 use App\Shared\Domain\Exception\DomainError;
-use App\Vending\Application\Command\AddItem\AddItemCommand;
-use App\Vending\Application\Command\CreateMachine\CreateMachineCommand;
-use App\Vending\Application\Command\ServiceMachine\ServiceMachineCommand;
 use App\Vending\Domain\Exception\MachineAlreadyExists;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -25,22 +21,7 @@ final class SeedMachineCommand extends Command
 {
     public const string DEFAULT_MACHINE_ID = '00000000-0000-7000-8000-000000000001';
 
-    /** @var list<array{selector: string, name: string, price: string, quantity: int}> */
-    private const array ITEMS = [
-        ['selector' => 'WATER', 'name' => 'Water', 'price' => '0.65', 'quantity' => 10],
-        ['selector' => 'JUICE', 'name' => 'Juice', 'price' => '1.00', 'quantity' => 10],
-        ['selector' => 'SODA', 'name' => 'Soda', 'price' => '1.50', 'quantity' => 10],
-    ];
-
-    /** @var list<array{coin: string, count: int}> */
-    private const array AVAILABLE_CHANGE = [
-        ['coin' => '0.05', 'count' => 10],
-        ['coin' => '0.10', 'count' => 10],
-        ['coin' => '0.25', 'count' => 10],
-        ['coin' => '1.00', 'count' => 10],
-    ];
-
-    public function __construct(private readonly CommandBus $commandBus)
+    public function __construct(private readonly MachineSeeder $seeder)
     {
         parent::__construct();
     }
@@ -57,7 +38,7 @@ final class SeedMachineCommand extends Command
         \assert(\is_string($machineId));
 
         try {
-            $this->commandBus->dispatch(new CreateMachineCommand($machineId));
+            $this->seeder->seed($machineId);
         } catch (MachineAlreadyExists) {
             // The container runs this on every start: an existing machine is left untouched, never reset.
             $io->writeln(\sprintf('Machine %s already exists, nothing to do.', $machineId));
@@ -68,17 +49,6 @@ final class SeedMachineCommand extends Command
 
             return Command::FAILURE;
         }
-
-        foreach (self::ITEMS as $item) {
-            $this->commandBus->dispatch(new AddItemCommand(
-                $machineId,
-                $item['selector'],
-                $item['name'],
-                $item['price'],
-                $item['quantity'],
-            ));
-        }
-        $this->commandBus->dispatch(new ServiceMachineCommand($machineId, self::AVAILABLE_CHANGE, []));
 
         $io->writeln(\sprintf('Machine %s created with Water, Juice, Soda and some change.', $machineId));
 
