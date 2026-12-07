@@ -1,0 +1,996 @@
+openapi: 3.1.0
+
+info:
+  title: Vending Machine API
+  version: 1.0.0
+  description: >-
+    REST API of a vending machine that sells items, takes coins and gives change.
+    The API keeps no session state: every request names the machine it acts on with
+    its id in the URL. Money and coins travel as JSON strings with a decimal point
+    (for example "0.65" or "1.00"), never as JSON numbers; quantities and counts are
+    JSON integers. Errors follow RFC 9457 and are returned as application/problem+json.
+
+servers:
+  - url: http://localhost:8080
+    description: Local development environment
+
+tags:
+  - name: Customer
+    description: "What a customer does at the machine: browse items, insert coins, buy an item, take the coins back."
+  - name: Maintenance
+    description: What a technician does, behind the maintenance API key.
+  - name: System
+    description: Operational endpoints.
+
+paths:
+  /health:
+    get:
+      tags: [System]
+      operationId: getHealth
+      security: []
+      summary: Report that the application is up.
+      responses:
+        '200':
+          description: The application is up.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+
+  /v1/machines:
+    post:
+      tags: [Maintenance]
+      operationId: createMachine
+      summary: Create an empty machine.
+      description: >-
+        Creates a machine with no items, an empty change box and no inserted coins.
+        The client may choose the id, which makes retrying a creation safe: a second
+        request with the same id fails with 409 instead of creating a duplicate.
+        Without an id (or without a body at all) the server generates one.
+      security:
+        - maintenanceApiKey: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMachineRequest'
+            examples:
+              clientChosenId:
+                summary: With an id chosen by the client
+                value:
+                  id: 0198f2a0-0000-7000-8000-00000000abcd
+              generatedId:
+                summary: Let the server generate the id
+                value: {}
+      responses:
+        '201':
+          description: The machine was created. The id is returned in lowercase.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MachineCreated'
+              example:
+                id: 0198f2a0-0000-7000-8000-00000000abcd
+        '400':
+          description: The body is not a JSON object, the id is not a string or it is not a valid UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                invalidUuid:
+                  $ref: '#/components/examples/InvalidUuidInBody'
+                malformedRequest:
+                  $ref: '#/components/examples/MalformedRequestWrongType'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: A machine with that id already exists.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                machineAlreadyExists:
+                  $ref: '#/components/examples/MachineAlreadyExists'
+
+  /v1/machines/{id}/items:
+    parameters:
+      - $ref: '#/components/parameters/MachineId'
+    get:
+      tags: [Customer]
+      operationId: listItems
+      security: []
+      summary: List the items of a machine with their price and stock.
+      description: Items are listed in the order they were added to the machine.
+      responses:
+        '200':
+          description: The items of the machine.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ItemList'
+              example:
+                items:
+                  - selector: WATER
+                    name: Water
+                    price: '0.65'
+                    quantity: 10
+                  - selector: JUICE
+                    name: Juice
+                    price: '1.00'
+                    quantity: 10
+                  - selector: SODA
+                    name: Soda
+                    price: '1.50'
+                    quantity: 10
+        '400':
+          $ref: '#/components/responses/InvalidMachineId'
+        '404':
+          $ref: '#/components/responses/MachineNotFound'
+    post:
+      tags: [Maintenance]
+      operationId: addItem
+      summary: Add a new item to a machine.
+      security:
+        - maintenanceApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddItemRequest'
+            example:
+              selector: WATER
+              name: Water
+              price: '0.65'
+              quantity: 10
+      responses:
+        '201':
+          description: The item was added. The response has no body.
+        '400':
+          description: >-
+            The body is malformed (a field is missing or has the wrong JSON type), or a
+            value is invalid: machine id, selector, name, price or quantity.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                malformedRequest:
+                  $ref: '#/components/examples/MalformedRequestMissingField'
+                invalidUuid:
+                  $ref: '#/components/examples/InvalidUuidInPath'
+                invalidSelector:
+                  $ref: '#/components/examples/InvalidSelector'
+                invalidItemName:
+                  summary: Empty name
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: '"" is not a valid item name, expected 1 to 64 characters without control characters.'
+                    code: invalid_item_name
+                invalidMoney:
+                  summary: Price that is not an amount
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: '"abc" is not a valid amount, expected a value like "1", "0.5" or "1.50".'
+                    code: invalid_money
+                invalidItemPrice:
+                  summary: Price of zero
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: An item price must be greater than zero, 0.00 given.
+                    code: invalid_item_price
+                invalidQuantity:
+                  $ref: '#/components/examples/InvalidQuantity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/MachineNotFound'
+        '409':
+          description: The machine already has an item with that selector, or it was modified concurrently.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                itemAlreadyExists:
+                  summary: Selector already in use
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: An item with selector "WATER" already exists.
+                    code: item_already_exists
+                concurrentModification:
+                  $ref: '#/components/examples/ConcurrentModification'
+
+  /v1/machines/{id}/coins:
+    parameters:
+      - $ref: '#/components/parameters/MachineId'
+    get:
+      tags: [Customer]
+      operationId: getInsertedCoins
+      security: []
+      summary: Show the coins inserted so far and their total.
+      responses:
+        '200':
+          description: The balance and the inserted coins, largest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InsertedCoins'
+              example:
+                balance: '1.10'
+                coins: ['1.00', '0.10']
+        '400':
+          $ref: '#/components/responses/InvalidMachineId'
+        '404':
+          $ref: '#/components/responses/MachineNotFound'
+    post:
+      tags: [Customer]
+      operationId: insertCoin
+      security: []
+      summary: Insert one coin.
+      description: The machine accepts 0.05, 0.10, 0.25 and 1.00; "1" and "0.1" are read as 1.00 and 0.10.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InsertCoinRequest'
+            examples:
+              oneUnit:
+                summary: One unit, as written in the statement
+                value:
+                  coin: '1'
+              tenCents:
+                summary: Ten cents
+                value:
+                  coin: '0.10'
+      responses:
+        '200':
+          description: The coin was taken. The response carries the new balance.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Balance'
+              example:
+                balance: '1.00'
+        '400':
+          description: The body is malformed (the coin is missing or is not a string), or the machine id is not a valid UUID.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                malformedRequest:
+                  summary: Coin sent as a JSON number
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: The field "coin" must be a string.
+                    code: malformed_request
+                invalidUuid:
+                  $ref: '#/components/examples/InvalidUuidInPath'
+        '404':
+          $ref: '#/components/responses/MachineNotFound'
+        '409':
+          $ref: '#/components/responses/ConcurrentModification'
+        '422':
+          $ref: '#/components/responses/CoinNotAccepted'
+    delete:
+      tags: [Customer]
+      operationId: returnCoins
+      security: []
+      summary: Give back all the inserted coins (RETURN-COIN).
+      description: Answers 200 with the returned coins, largest first; an empty list when no coins were inserted.
+      responses:
+        '200':
+          description: The inserted coins were handed back and the balance is zero.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnedCoins'
+              examples:
+                statementReturnCoin:
+                  summary: 0.10, 0.10, RETURN-COIN -> 0.10, 0.10
+                  value:
+                    coins: ['0.10', '0.10']
+                nothingInserted:
+                  summary: No coins were inserted
+                  value:
+                    coins: []
+        '400':
+          $ref: '#/components/responses/InvalidMachineId'
+        '404':
+          $ref: '#/components/responses/MachineNotFound'
+        '409':
+          $ref: '#/components/responses/ConcurrentModification'
+
+  /v1/machines/{id}/purchases:
+    parameters:
+      - $ref: '#/components/parameters/MachineId'
+    get:
+      tags: [Maintenance]
+      operationId: listPurchases
+      summary: List the most recent purchases and coin returns of a machine.
+      description: >-
+        Returns at most the 100 most recent entries, newest first. An entry is either a
+        completed purchase or a return of the inserted coins, in which case selector, name
+        and price are null. The history is fed asynchronously from the events of the
+        machine, so a purchase that has just been made may take a moment to appear. A
+        machine id that does not exist simply has no entries.
+      security:
+        - maintenanceApiKey: []
+      responses:
+        '200':
+          description: The history of the machine, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseHistory'
+              example:
+                purchases:
+                  - id: 01a24e08-2480-7869-80d3-e164a23d7aab
+                    status: COMPLETED
+                    selector: WATER
+                    name: Water
+                    price: '0.65'
+                    inserted_coins: ['1.00']
+                    change_coins: ['0.25', '0.10']
+                    occurred_on: '2026-12-07T01:04:46+00:00'
+                  - id: 01a24e07-76d8-7bdf-9037-54604fc31b5b
+                    status: RETURNED
+                    selector: null
+                    name: null
+                    price: null
+                    inserted_coins: ['0.10', '0.10']
+                    change_coins: ['0.10', '0.10']
+                    occurred_on: '2026-12-07T01:04:01+00:00'
+        '400':
+          $ref: '#/components/responses/InvalidMachineId'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Customer]
+      operationId: purchaseItem
+      security: []
+      summary: Buy one unit of an item with the inserted coins (GET-<selector>).
+      description: >-
+        Sells one unit and hands back the change, largest coins first; the balance goes
+        back to zero. Answers 200 rather than 201: a purchase is not a resource that can be
+        fetched later. A failed purchase leaves the machine as it was, and the customer
+        keeps the balance to insert more coins or take them back.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseItemRequest'
+            examples:
+              soda:
+                summary: GET-SODA
+                value:
+                  selector: SODA
+              water:
+                summary: GET-WATER
+                value:
+                  selector: WATER
+      responses:
+        '200':
+          description: The item was dispensed together with the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseResult'
+              examples:
+                statementExactAmount:
+                  summary: 1, 0.25, 0.25, GET-SODA -> SODA
+                  value:
+                    selector: SODA
+                    name: Soda
+                    change: []
+                statementWithChange:
+                  summary: 1, GET-WATER -> WATER, 0.25, 0.10
+                  value:
+                    selector: WATER
+                    name: Water
+                    change: ['0.25', '0.10']
+        '400':
+          description: The body is malformed (the selector is missing or is not a string), or the machine id or the selector is invalid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                malformedRequest:
+                  summary: Selector missing
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: The field "selector" is required.
+                    code: malformed_request
+                invalidUuid:
+                  $ref: '#/components/examples/InvalidUuidInPath'
+                invalidSelector:
+                  $ref: '#/components/examples/InvalidSelector'
+        '404':
+          description: The machine does not exist or has no item with that selector.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                machineNotFound:
+                  $ref: '#/components/examples/MachineNotFound'
+                itemNotFound:
+                  $ref: '#/components/examples/ItemNotFound'
+        '409':
+          description: >-
+            The machine cannot sell the item right now: it is sold out, not enough money
+            has been inserted, the exact change cannot be given with the coins available,
+            or the machine was modified concurrently.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                insufficientFunds:
+                  summary: Not enough money inserted
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: Item "WATER" costs 0.65 but only 0.20 has been inserted.
+                    code: insufficient_funds
+                itemSoldOut:
+                  summary: No units left
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: Item "SODA" is sold out.
+                    code: item_sold_out
+                changeNotAvailable:
+                  summary: The change box cannot make the change
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: Cannot return 0.35 in change with the coins available.
+                    code: change_not_available
+                concurrentModification:
+                  $ref: '#/components/examples/ConcurrentModification'
+
+  /v1/machines/{id}/stock:
+    parameters:
+      - $ref: '#/components/parameters/MachineId'
+    put:
+      tags: [Maintenance]
+      operationId: serviceMachine
+      summary: Service a machine, setting its change box and item quantities (SERVICE).
+      description: >-
+        The change box becomes exactly the coins listed (it is replaced, not topped up, so
+        repeating the request is harmless) and each listed item gets the given quantity.
+        Items not listed and the coins inserted by a customer are left untouched. If a
+        selector appears twice, the last quantity wins. When any selector is unknown,
+        nothing is changed.
+      security:
+        - maintenanceApiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceMachineRequest'
+            example:
+              change:
+                - coin: '0.25'
+                  count: 10
+                - coin: '0.10'
+                  count: 10
+                - coin: '0.05'
+                  count: 10
+              items:
+                - selector: WATER
+                  quantity: 10
+                - selector: SODA
+                  quantity: 5
+      responses:
+        '204':
+          description: The machine was serviced.
+        '400':
+          description: >-
+            The body is malformed (a field is missing or has the wrong JSON type), or a
+            value is invalid: machine id, coin count, selector or quantity.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                malformedRequest:
+                  summary: Count of a coin missing
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: The field "change[0].count" is required.
+                    code: malformed_request
+                invalidUuid:
+                  $ref: '#/components/examples/InvalidUuidInPath'
+                invalidCoinStock:
+                  summary: Negative coin count
+                  value:
+                    type: about:blank
+                    title: Bad Request
+                    status: 400
+                    detail: The count of 0.25 coins cannot be negative, got -1.
+                    code: invalid_coin_stock
+                invalidSelector:
+                  $ref: '#/components/examples/InvalidSelector'
+                invalidQuantity:
+                  $ref: '#/components/examples/InvalidQuantity'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: The machine does not exist or has no item with one of the selectors.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                machineNotFound:
+                  $ref: '#/components/examples/MachineNotFound'
+                itemNotFound:
+                  $ref: '#/components/examples/ItemNotFound'
+        '409':
+          $ref: '#/components/responses/ConcurrentModification'
+        '422':
+          $ref: '#/components/responses/CoinNotAccepted'
+
+components:
+  securitySchemes:
+    maintenanceApiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Shared secret of the maintenance staff. A missing or wrong key is answered with 401.
+
+  parameters:
+    MachineId:
+      name: id
+      in: path
+      required: true
+      description: Id of the machine, a UUID. Upper and lower case are both accepted.
+      schema:
+        type: string
+        format: uuid
+      example: 00000000-0000-7000-8000-000000000001
+
+  schemas:
+    Money:
+      type: string
+      description: An amount as returned by the API, always with two decimals.
+      pattern: '^\d+\.\d{2}$'
+      examples: ['0.65', '1.50']
+
+    AmountInput:
+      type: string
+      description: An amount as accepted by the API, with up to two decimals.
+      pattern: '^\d+(\.\d{1,2})?$'
+      examples: ['0.65', '1', '1.5']
+
+    Coin:
+      type: string
+      description: A coin the machine accepts, as returned by the API.
+      enum: ['0.05', '0.10', '0.25', '1.00']
+
+    CoinInput:
+      type: string
+      description: >-
+        A coin, written as an amount: 0.05, 0.10, 0.25 or 1.00, with or without trailing
+        zeros ("1" and "0.1" are valid). Any other value is answered with 422 coin_not_accepted.
+      examples: ['1', '0.25', '0.10', '0.05']
+
+    CoinList:
+      type: array
+      description: Individual coins, largest first.
+      items:
+        $ref: '#/components/schemas/Coin'
+
+    Selector:
+      type: string
+      description: >-
+        Code the customer uses to pick an item. Surrounding spaces are trimmed and it is
+        upper-cased before validation, so "water" picks WATER.
+      pattern: '^\s*[A-Za-z0-9][A-Za-z0-9_-]{0,31}\s*$'
+      examples: [WATER, A1]
+
+    ItemName:
+      type: string
+      description: Name shown to the customer, 1 to 64 characters after trimming, without control characters.
+      minLength: 1
+      maxLength: 64
+      examples: [Water]
+
+    Quantity:
+      type: integer
+      description: Units of an item in stock.
+      minimum: 0
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          const: ok
+
+    CreateMachineRequest:
+      type: object
+      properties:
+        id:
+          type: [string, 'null']
+          format: uuid
+          description: Optional id chosen by the client; the server generates one when it is absent or null.
+
+    MachineCreated:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+
+    Item:
+      type: object
+      required: [selector, name, price, quantity]
+      properties:
+        selector:
+          type: string
+          description: Upper-case selector.
+          examples: [WATER]
+        name:
+          type: string
+          examples: [Water]
+        price:
+          $ref: '#/components/schemas/Money'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+
+    ItemList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Item'
+
+    AddItemRequest:
+      type: object
+      required: [selector, name, price, quantity]
+      properties:
+        selector:
+          $ref: '#/components/schemas/Selector'
+        name:
+          $ref: '#/components/schemas/ItemName'
+        price:
+          allOf:
+            - $ref: '#/components/schemas/AmountInput'
+          description: Price of one unit, greater than zero.
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+
+    InsertCoinRequest:
+      type: object
+      required: [coin]
+      properties:
+        coin:
+          $ref: '#/components/schemas/CoinInput'
+
+    Balance:
+      type: object
+      required: [balance]
+      properties:
+        balance:
+          $ref: '#/components/schemas/Money'
+
+    InsertedCoins:
+      type: object
+      required: [balance, coins]
+      properties:
+        balance:
+          $ref: '#/components/schemas/Money'
+        coins:
+          $ref: '#/components/schemas/CoinList'
+
+    ReturnedCoins:
+      type: object
+      required: [coins]
+      properties:
+        coins:
+          $ref: '#/components/schemas/CoinList'
+
+    PurchaseItemRequest:
+      type: object
+      required: [selector]
+      properties:
+        selector:
+          $ref: '#/components/schemas/Selector'
+
+    PurchaseResult:
+      type: object
+      required: [selector, name, change]
+      properties:
+        selector:
+          type: string
+          description: Upper-case selector of the item sold.
+        name:
+          type: string
+        change:
+          $ref: '#/components/schemas/CoinList'
+
+    PurchaseHistoryEntry:
+      type: object
+      required: [id, status, selector, name, price, inserted_coins, change_coins, occurred_on]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Id of the event the entry comes from.
+        status:
+          type: string
+          enum: [COMPLETED, RETURNED]
+          description: COMPLETED when an item was sold, RETURNED when the customer took the inserted coins back.
+        selector:
+          type: [string, 'null']
+          description: Null when the coins were returned.
+        name:
+          type: [string, 'null']
+          description: Name of the item at the time of the purchase; null when the coins were returned.
+        price:
+          description: Price of the item at the time of the purchase; null when the coins were returned.
+          oneOf:
+            - $ref: '#/components/schemas/Money'
+            - type: 'null'
+        inserted_coins:
+          allOf:
+            - $ref: '#/components/schemas/CoinList'
+          description: Coins the customer had inserted, largest first.
+        change_coins:
+          allOf:
+            - $ref: '#/components/schemas/CoinList'
+          description: Coins that came out of the machine (the change, or the returned coins), largest first.
+        occurred_on:
+          type: string
+          format: date-time
+          description: When it happened, in UTC.
+
+    PurchaseHistory:
+      type: object
+      required: [purchases]
+      properties:
+        purchases:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PurchaseHistoryEntry'
+
+    ServiceMachineRequest:
+      type: object
+      required: [change, items]
+      properties:
+        change:
+          type: array
+          description: The whole content of the change box after servicing. An empty list empties it.
+          items:
+            type: object
+            required: [coin, count]
+            properties:
+              coin:
+                $ref: '#/components/schemas/CoinInput'
+              count:
+                type: integer
+                minimum: 0
+        items:
+          type: array
+          description: The new quantity of each listed item. An empty list changes no item.
+          items:
+            type: object
+            required: [selector, quantity]
+            properties:
+              selector:
+                $ref: '#/components/schemas/Selector'
+              quantity:
+                $ref: '#/components/schemas/Quantity'
+
+    Problem:
+      type: object
+      description: An RFC 9457 problem details object, extended with a stable, machine-readable error code.
+      required: [type, title, status, detail, code]
+      properties:
+        type:
+          type: string
+          const: about:blank
+        title:
+          type: string
+          description: Standard reason phrase of the status code.
+          examples: [Conflict]
+        status:
+          type: integer
+          description: HTTP status code, repeated in the body.
+          examples: [409]
+        detail:
+          type: string
+          description: Human-readable explanation of this occurrence.
+        code:
+          type: string
+          description: Stable error code for clients to branch on.
+          examples: [insufficient_funds]
+
+  responses:
+    Unauthorized:
+      description: The X-API-Key header is missing or wrong.
+      headers:
+        WWW-Authenticate:
+          description: The authentication scheme the request needs.
+          schema:
+            type: string
+            const: ApiKey
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Unauthorized
+            status: 401
+            detail: A valid API key is required.
+            code: unauthorized
+
+    InvalidMachineId:
+      description: The machine id is not a valid UUID.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            invalidUuid:
+              $ref: '#/components/examples/InvalidUuidInPath'
+
+    MachineNotFound:
+      description: There is no machine with that id.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            machineNotFound:
+              $ref: '#/components/examples/MachineNotFound'
+
+    ConcurrentModification:
+      description: The machine kept being modified by other requests while this one was retried, and it gave up.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            concurrentModification:
+              $ref: '#/components/examples/ConcurrentModification'
+
+    CoinNotAccepted:
+      description: The machine does not accept that coin.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: Unprocessable Content
+            status: 422
+            detail: '"0.50" is not an accepted coin, accepted coins are: 1.00, 0.25, 0.10, 0.05.'
+            code: coin_not_accepted
+
+  examples:
+    InvalidUuidInPath:
+      summary: Machine id that is not a UUID
+      value:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: '"abc" is not a valid UUID.'
+        code: invalid_uuid
+
+    InvalidUuidInBody:
+      summary: Id that is not a UUID
+      value:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: '"nope" is not a valid UUID.'
+        code: invalid_uuid
+
+    MalformedRequestWrongType:
+      summary: Field with the wrong JSON type
+      value:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: The field "id" must be a string.
+        code: malformed_request
+
+    MalformedRequestMissingField:
+      summary: Required field missing
+      value:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: The field "quantity" is required.
+        code: malformed_request
+
+    InvalidSelector:
+      summary: Selector with forbidden characters
+      value:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: '"a b" is not a valid selector, expected 1 to 32 letters, digits, "-" or "_" starting with a letter or digit.'
+        code: invalid_selector
+
+    InvalidQuantity:
+      summary: Negative quantity
+      value:
+        type: about:blank
+        title: Bad Request
+        status: 400
+        detail: Quantity cannot be negative, got -1.
+        code: invalid_quantity
+
+    MachineNotFound:
+      summary: Unknown machine
+      value:
+        type: about:blank
+        title: Not Found
+        status: 404
+        detail: There is no machine with id "00000000-0000-7000-8000-0000000000ff".
+        code: machine_not_found
+
+    ItemNotFound:
+      summary: Unknown selector
+      value:
+        type: about:blank
+        title: Not Found
+        status: 404
+        detail: There is no item with selector "NOPE".
+        code: item_not_found
+
+    MachineAlreadyExists:
+      summary: Id already taken
+      value:
+        type: about:blank
+        title: Conflict
+        status: 409
+        detail: A machine with id "0198f2a0-0000-7000-8000-00000000abcd" already exists.
+        code: machine_already_exists
+
+    ConcurrentModification:
+      summary: Lost an optimistic locking race too many times
+      value:
+        type: about:blank
+        title: Conflict
+        status: 409
+        detail: The machine with id "0198f2a0-0000-7000-8000-00000000abcd" was modified by someone else since it was loaded.
+        code: concurrent_modification
