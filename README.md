@@ -130,7 +130,17 @@ Queries do not load the aggregate: they read straight from the tables.
 - State and events share one transaction, so an event is never lost and never published for a change that was rolled back.
 - The purchase history is built idempotently: handling the same event twice leaves a single entry.
 - The API is stateless: every request carries the machine id, so any instance can serve it.
-- Deptrac checks the layer boundaries in the CI.
+- Deptrac checks the layer boundaries in the CI and rejects any dependency that no rule covers.
+
+### Adding a use case
+
+1. Put the rule in the domain: a method on the aggregate and, if something happened, a domain event.
+2. Add a folder under `Application/Command` (or `Query`) with the message and its handler. Implementing `CommandHandler` or `QueryHandler` registers it on its bus, with no configuration.
+3. Expose it with a controller in `Infrastructure/Http` (routes are `#[Route]` attributes) and describe it in `docs/openapi.yaml`: a test fails if the two differ.
+4. Map any new domain error to its HTTP status in `VendingErrorStatusMap`; unmapped errors answer 400.
+
+To react to something that already happens, add a class implementing `EventSubscriber`: the worker runs it and the use case stays untouched.
+A new bounded context is a folder next to `Vending`, with its own layers declared in `deptrac.yaml`.
 
 ## Assumptions
 
