@@ -5,14 +5,43 @@ It accepts coins of 0.05, 0.10, 0.25 and 1, sells Water (0.65), Juice (1.00) and
 
 ## Quick start
 
-Requires Docker with Compose v2. `make` is optional: every target wraps a `docker compose` command (`make help` lists them).
+Requires Docker with Compose v2 and nothing else: PHP and Composer run inside the containers.
+`make` is optional: every target wraps a `docker compose` command (`make help` lists them).
 
 ```bash
 make up        # or: docker compose up -d --build --wait
 ```
 
-On start the container installs the dependencies, applies the migrations and creates a demo machine.
-The API listens on `http://localhost:8080`. Stop everything with `make down`.
+This builds the image, starts three services and waits until they are ready:
+
+| Service | Role |
+|---|---|
+| `app` | FrankenPHP serving the API on `http://localhost:8080` |
+| `db` | MySQL 8.4 |
+| `worker` | Consumes the domain events queued by the API |
+
+On start, `app` installs the dependencies, applies the migrations and creates a demo machine, so there is nothing to configure by hand. The first run takes a little longer for that reason.
+
+### Configuration
+
+The defaults work as they are. To change them, set these variables before `make up`:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `APP_PORT` | `8080` | Host port of the API |
+| `DB_PORT` | a free port | Host port of MySQL, bound to `127.0.0.1` (`docker compose port db 3306` shows it) |
+
+Application settings, such as the maintenance API key, are in `.env`; override them in a `.env.local` file.
+
+### Useful commands
+
+```bash
+make logs              # follow every service (make worker-logs: only the worker)
+make worker-restart    # the worker loads the code once: restart it after changing PHP code
+make sh                # shell in the app container (make db-shell: MySQL client)
+make down              # stop the stack; the database is kept
+docker compose down --volumes    # stop and delete the database, to start from scratch
+```
 
 ## Try it
 
@@ -64,7 +93,13 @@ Maintenance operations need the `X-API-Key` header. The development value, `dev-
 
 ## Architecture
 
-One bounded context, `Vending`, with one aggregate, `VendingMachine`, split into Domain, Application and Infrastructure layers. The HTTP controllers and the console command are two input adapters that dispatch the same commands and queries.
+One bounded context, `Vending`, with one aggregate, `VendingMachine`, built as a hexagonal architecture in three layers:
+
+- **Domain**: the aggregate and its rules (stock, balance, change), value objects and domain events. No framework code.
+- **Application**: one handler per use case, split into commands (change state) and queries (read it), and the ports they need.
+- **Infrastructure**: the adapters. HTTP controllers and console commands dispatch the same commands and queries; DBAL repositories and Symfony Messenger implement the ports.
+
+Dependencies only point inwards: Infrastructure knows Application and Domain, never the other way round.
 
 ```text
 src/
@@ -78,12 +113,22 @@ src/
       Persistence/         # DBAL repositories and read models, in-memory doubles
 ```
 
+### A purchase, step by step
+
+1. `POST /v1/machines/{id}/purchases` reaches a controller, which dispatches a `PurchaseItemCommand`.
+2. The command bus opens a database transaction and calls the handler.
+3. The handler loads the machine; the aggregate checks stock, balance and change, and records an `ItemWasPurchased` event.
+4. The machine is saved and the event is queued in the same database, so both are committed together.
+5. The worker picks up the event and adds the purchase to the history served by `GET /v1/machines/{id}/purchases`.
+
+Queries do not load the aggregate: they read straight from the tables.
+
 ### Key decisions
 
 - Money is integer cents in the domain and travels as decimal strings (`"0.65"`), never as a float.
-- The aggregate is stored with optimistic locking (`version` column), and the command bus retries a command that loses the race.
-- Each command runs in one transaction that saves the machine and queues its domain events in the same database.
-- A worker consumes those events and builds the purchase history idempotently.
+- The aggregate is stored with optimistic locking (`version` column): if two requests change the same machine at once, the one that loses is run again on the new state.
+- State and events share one transaction, so an event is never lost and never published for a change that was rolled back.
+- The purchase history is built idempotently: handling the same event twice leaves a single entry.
 - The API is stateless: every request carries the machine id, so any instance can serve it.
 - Deptrac checks the layer boundaries in the CI.
 
@@ -103,6 +148,8 @@ make test              # every suite
 make test-unit         # also test-integration, test-functional
 make lint              # coding standard, PHPStan (level max) and Deptrac
 ```
+
+The tests use their own database, `vending_test`, so they never touch the demo machine.
 
 | Level | Checks |
 |---|---|
